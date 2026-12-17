@@ -35,6 +35,10 @@ def viewdictitems(d):
 ctypedef np.float64_t DTYPE_t
 ctypedef np.int32_t DTYPE_i
 
+# Names of the terms stored by the Web-Halo Model (non_linear = whm), in the order of enum whm_term in include/fourier.h:
+# for each order (haloes, filaments, sheets) the uncompensated term and its compensation
+_whm_term_names = ["halo", "halo_compensation", "filament", "filament_compensation", "sheet", "sheet_compensation"]
+
 # A little utility function to ensure backwards compatibility. This allows classy to define properties that you can also call at the same time
 class CallableFloat(float):
   def __call__(self):
@@ -1788,6 +1792,175 @@ cdef class Class:
                     pk[index_k, index_tau] = np.exp(self.fo.ln_pk_l[index_pk][index_tau * self.fo.k_size + index_k])
 
         return pk, k, z
+
+    def get_whm_terms(self, z, only_clustering_species=False, h_units=False):
+        """
+        Return the individual terms of the Web-Halo Model (WHM) at redshift z, on the internal k grid
+
+        Return a dictionary with the wavenumbers 'k', the linear and non-linear power spectra 'linear' and
+        'nonlinear', the six terms of the WHM: for each order of the cosmic web the uncompensated 1-object
+        term ('halo', 'filament', 'sheet') and its compensation ('halo_compensation', 'filament_compensation',
+        'sheet_compensation'), and the baryonic feedback response 'feedback_response', such that
+        nonlinear = feedback_response * [linear + (halo - halo_compensation) + (filament - filament_compensation) + (sheet - sheet_compensation)].
+        The terms carry the neutrino factor (1-f_nu)^2 of the total matter spectrum and are those of the
+        dark-matter-only model; feedback_response is the HMcode-2020 feedback response R(k) multiplying them when
+        'whm_feedback' = 'hmcode2020' (1 otherwise). The sum rule is exact at the stored redshifts and holds to
+        ~1e-5 in between, where the pieces are interpolated separately. Units are Mpc**3 and 1/Mpc, or (Mpc/h)**3
+        and h/Mpc with h_units. This function requires 'non_linear' = 'whm' and 'mPk' in 'output'.
+
+        Parameters
+        ----------
+        z : float
+            Redshift
+        only_clustering_species : bool, optional
+            Whether to return the terms of the CDM+baryon spectrum instead of the total matter one
+        h_units : bool, optional
+            Whether to use Mpc/h and h/Mpc units instead of Mpc and 1/Mpc
+
+        Returns
+        -------
+        terms : dict
+            Dictionary of 1-d arrays indexed by k: 'k', 'linear', 'nonlinear', 'feedback_response' and the six WHM terms
+        """
+        self.compute(["fourier"])
+
+        if self.fo.method != nl_WHM:
+            raise CosmoSevereError("You ask classy to return the WHM terms, but the input parameters sent to CLASS did not request the Web-Halo Model; set 'non_linear' to 'whm'")
+
+        if self.fo.has_pk_matter == False:
+            raise CosmoSevereError("You ask classy to return the WHM terms, but the input parameters sent to CLASS did not require any P(k,z) calculations; add 'mPk' in 'output'")
+
+        if (only_clustering_species == True):
+            index_pk = self.fo.index_pk_cluster
+        else:
+            index_pk = self.fo.index_pk_total
+
+        cdef np.ndarray[DTYPE_t,ndim=1] terms = np.zeros(whm_term_size*self.fo.k_size,'float64')
+        cdef np.ndarray[DTYPE_t,ndim=1] pk_l = np.zeros(self.fo.k_size,'float64')
+        cdef np.ndarray[DTYPE_t,ndim=1] pk_nl = np.zeros(self.fo.k_size,'float64')
+        cdef np.ndarray[DTYPE_t,ndim=1] k = np.zeros(self.fo.k_size_pk,'float64')
+        cdef int index_k, index_term
+
+        if fourier_whm_terms_at_z(&self.ba,&self.fo,z,index_pk,&terms[0]) == _FAILURE_:
+            raise CosmoSevereError(self.fo.error_message)
+
+        if fourier_pk_at_z(&self.ba,&self.fo,linear,pk_linear,z,index_pk,&pk_l[0],NULL) == _FAILURE_:
+            raise CosmoSevereError(self.fo.error_message)
+
+        if fourier_pk_at_z(&self.ba,&self.fo,linear,pk_nonlinear,z,index_pk,&pk_nl[0],NULL) == _FAILURE_:
+            raise CosmoSevereError(self.fo.error_message)
+
+        if h_units:
+            units_k = 1./self.ba.h
+            units_pk = self.ba.h**3
+        else:
+            units_k = 1.
+            units_pk = 1.
+
+        for index_k in range(self.fo.k_size_pk):
+            k[index_k] = self.fo.k[index_k]*units_k
+
+        result = {'k': k, 'linear': pk_l[:self.fo.k_size_pk]*units_pk, 'nonlinear': pk_nl[:self.fo.k_size_pk]*units_pk}
+        for index_term in range(whm_term_size):
+            result[_whm_term_names[index_term]] = terms[index_term*self.fo.k_size:index_term*self.fo.k_size+self.fo.k_size_pk]*units_pk
+
+        # the terms are those of the dark-matter-only model: nonlinear over their sum is the baryonic feedback response (1 without feedback)
+        dmonly = result['linear'].copy()
+        for index_term in range(0, whm_term_size, 2):
+            dmonly += result[_whm_term_names[index_term]] - result[_whm_term_names[index_term+1]]
+        result['feedback_response'] = result['nonlinear']/dmonly
+
+        return result
+
+    def get_whm_terms_and_k_and_z(self, only_clustering_species=False, h_units=False):
+        """
+        Return the terms of the Web-Halo Model (WHM) on the internal (k,z) grid, together with the k and z lists
+
+        Same conventions as get_pk_and_k_and_z: the values are those stored internally in CLASS before
+        interpolation, on the internal k grid and at the redshifts of the P(k,z) table. The function returns a
+        dictionary with 'k', 'z' and one 2-d array indexed as term[index_k, index_z] for the linear and non-linear
+        spectra 'linear' and 'nonlinear', each WHM term and the baryonic feedback response 'feedback_response'
+        (see get_whm_terms for the term names and their sum rule). Units are Mpc**3 and 1/Mpc, or (Mpc/h)**3 and
+        h/Mpc with h_units. This function requires 'non_linear' = 'whm' and 'mPk' in 'output'.
+
+        Parameters
+        ----------
+        only_clustering_species : bool, optional
+            Whether to return the terms of the CDM+baryon spectrum instead of the total matter one
+        h_units : bool, optional
+            Whether to use Mpc/h and h/Mpc units instead of Mpc and 1/Mpc
+
+        Returns
+        -------
+        terms : dict
+            Dictionary with the vectors 'k' and 'z' and 2-d arrays term[index_k, index_z]: 'linear', 'nonlinear',
+            the six WHM terms and 'feedback_response'
+        """
+        self.compute(["fourier"])
+
+        cdef np.ndarray[DTYPE_t,ndim=3] terms = np.zeros((whm_term_size, self.fo.k_size_pk, self.fo.ln_tau_size),'float64')
+        cdef np.ndarray[DTYPE_t,ndim=2] pk_l = np.zeros((self.fo.k_size_pk, self.fo.ln_tau_size),'float64')
+        cdef np.ndarray[DTYPE_t,ndim=2] pk_nl = np.zeros((self.fo.k_size_pk, self.fo.ln_tau_size),'float64')
+        cdef np.ndarray[DTYPE_t,ndim=1] k = np.zeros((self.fo.k_size_pk),'float64')
+        cdef np.ndarray[DTYPE_t,ndim=1] z = np.zeros((self.fo.ln_tau_size),'float64')
+        cdef int index_k, index_tau, index_term, index_pk
+        cdef double z_max_nonlinear, z_max_requested
+
+        if self.fo.method != nl_WHM:
+            raise CosmoSevereError("You ask classy to return the WHM terms, but the input parameters sent to CLASS did not request the Web-Halo Model; set 'non_linear' to 'whm'")
+
+        if self.fo.has_pk_matter == False:
+            raise CosmoSevereError("You ask classy to return the WHM terms, but the input parameters sent to CLASS did not require any P(k,z) calculations; add 'mPk' in 'output'")
+
+        if (only_clustering_species == True):
+            index_pk = self.fo.index_pk_cluster
+        else:
+            index_pk = self.fo.index_pk_total
+
+        if self.fo.ln_tau_size == 1:
+            raise CosmoSevereError("You ask classy to return an array of WHM terms, but the input parameters sent to CLASS did not require any P(k,z) calculations for z>0; pass either a list of z in 'z_pk' or one non-zero value in 'z_max_pk'")
+        else:
+            for index_tau in range(self.fo.ln_tau_size):
+                if index_tau == self.fo.ln_tau_size-1:
+                    z[index_tau] = 0.
+                else:
+                    z[index_tau] = self.z_of_tau(np.exp(self.fo.ln_tau[index_tau]))
+
+        # the non-linear correction (and hence the terms) may not be computable up to the highest stored redshift
+        z_max_nonlinear = self.z_of_tau(self.fo.tau[self.fo.index_tau_min_nl])
+        z_max_requested = z[0]
+        if (z_max_requested > z_max_nonlinear and self.fo.index_tau_min_nl>0):
+            raise CosmoSevereError("get_whm_terms_and_k_and_z() is trying to return the WHM terms up to z_max=%e (the redshift range of computed pk); but the input parameters sent to CLASS (in particular ppr->nonlinear_min_k_max=%e) were such that the non-linear P(k,z) could only be consistently computed up to z=%e; increase the precision parameter 'nonlinear_min_k_max'"%(z_max_requested,self.pr.nonlinear_min_k_max,z_max_nonlinear))
+
+        if h_units:
+            units_k = 1./self.ba.h
+            units_pk = self.ba.h**3
+        else:
+            units_k = 1.
+            units_pk = 1.
+
+        for index_k in range(self.fo.k_size_pk):
+            k[index_k] = self.fo.k[index_k]*units_k
+
+        for index_tau in range(self.fo.ln_tau_size):
+            for index_k in range(self.fo.k_size_pk):
+                pk_l[index_k, index_tau] = np.exp(self.fo.ln_pk_l[index_pk][index_tau * self.fo.k_size + index_k])*units_pk
+                pk_nl[index_k, index_tau] = np.exp(self.fo.ln_pk_nl[index_pk][index_tau * self.fo.k_size + index_k])*units_pk
+            for index_term in range(whm_term_size):
+                for index_k in range(self.fo.k_size_pk):
+                    terms[index_term, index_k, index_tau] = self.fo.whm_terms[index_pk][(index_tau * whm_term_size + index_term) * self.fo.k_size + index_k]*units_pk
+
+        result = {'k': k, 'z': z, 'linear': pk_l, 'nonlinear': pk_nl}
+        for index_term in range(whm_term_size):
+            result[_whm_term_names[index_term]] = terms[index_term]
+
+        # the terms are those of the dark-matter-only model: nonlinear over their sum is the baryonic feedback response (1 without feedback)
+        dmonly = pk_l.copy()
+        for index_term in range(0, whm_term_size, 2):
+            dmonly += terms[index_term] - terms[index_term+1]
+        result['feedback_response'] = pk_nl/dmonly
+
+        return result
 
     def get_transfer_and_k_and_z(self, output_format='class', h_units=False):
         """

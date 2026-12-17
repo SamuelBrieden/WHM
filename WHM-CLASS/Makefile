@@ -55,6 +55,7 @@ RECFAST = external/RecfastCLASS
 HEATING = external/heating
 HALOFIT = external/Halofit
 HMCODE = external/HMcode
+WHM = external/WHM
 
 ########################################################
 ###### IN PRINCIPLE THE REST SHOULD BE LEFT UNCHANGED ##
@@ -102,6 +103,11 @@ vpath %.c $(HMCODE)
 INCLUDES += -I../$(HMCODE)
 EXTERNAL += hmcode.opp
 HEADERFILES += $(wildcard ./$(HMCODE)/*.h)
+
+vpath %.c $(WHM)
+INCLUDES += -I../$(WHM)
+EXTERNAL += whm.opp
+HEADERFILES += $(wildcard ./$(WHM)/*.h)
 
 %.o:  %.c .base $(HEADERFILES)
 	cd $(WRKDIR);$(CC) $(OPTFLAG) $(OMPFLAG) $(CCFLAG) $(INCLUDES) -c ../$< -o $*.o

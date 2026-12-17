@@ -666,6 +666,7 @@
     IF(this%halofit_version==halofit_brieden2025_cross) this%imead=11
     IF(this%halofit_version==halofit_brieden2025_tweaked) this%imead=12
     IF(this%halofit_version==halofit_brieden2025_tweaked_thinweb) this%imead=12
+    IF(this%halofit_version==halofit_brieden2025_feedback) this%imead=12 !SB - WHM (as brieden2025_tweaked) times the HMcode-2020 feedback response
     IF(this%halofit_version==halofit_brieden2025_cross_tweaked) this%imead=13
     IF(this%halofit_version==halofit_halomodel_tweaked) this%imead=6
     IF(this%halofit_version==halofit_brieden2025_halo) this%imead=12
@@ -757,7 +758,7 @@
             DO ii = 1, 3
 
                 IF(ii==1 .AND. this%halofit_version == halofit_mead2020_feedback) this%imead=3 ! HMcode 2020
-                IF(ii==1 .AND. this%halofit_version == halofit_brieden2025_feedback) this%imead=10 ! HMcode 2020
+                IF(ii==1 .AND. this%halofit_version == halofit_brieden2025_feedback) this%imead=12 ! WHM (brieden2025_tweaked)
                 IF(ii==2) this%imead=4 ! Denominator for response
                 IF(ii==3) this%imead=5 ! Numerator for response
 
@@ -771,7 +772,7 @@
                     k=exp(CAMB_Pk%log_kh(i))
                     plin=p_lin(k,z,0,cosi)
                     CALL this%halomod(k,p1h,p2h,pfull,plin,lut,cosi)
-                    IF(this%imead==3) THEN
+                    IF(this%imead==3 .OR. this%imead==12) THEN
                         CAMB_Pk%nonlin_ratio(i,j)=sqrt(pfull/plin)
                     ELSE IF(this%imead==4) THEN
                         p_den(i,j)=pfull
@@ -2200,9 +2201,9 @@
             g=gnu(lut%nu(i), 4, 0)
             !Use this for standard NFW
             wk=win(k*lut%nu(i)**et,lut%rv(i),lut%c(i))
+            IF(this%imead==5) wk=baryonify_wk(wk, m, lut, cosm) !SB - HMcode-2020 feedback window, applied before the integrand as in upstream CAMB
             integrand(i)=g*(wk**2)*lut%m(i)
         END IF
-        IF(this%imead==5) wk=baryonify_wk(wk, m, lut, cosm)
     END DO
 
     !IF(this%imead==3 .OR. this%imead==4 .OR. this%imead==10) integrand=integrand*(1.-cosm%f_nu)**2

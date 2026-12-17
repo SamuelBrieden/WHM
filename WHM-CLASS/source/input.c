@@ -3832,13 +3832,98 @@ int input_read_parameters_nonlinear(struct file_content * pfc,
       class_read_double("z_infinity", pfo->z_infinity);
       class_read_int("nk_wiggle", pfo->nk_wiggle);
     }
+    else if ((strstr(string1,"whm") != NULL) || (strstr(string1,"WHM") != NULL) || (strstr(string1,"Whm") != NULL)) {
+      pfo->method=nl_WHM;
+      ppt->has_nl_corrections_based_on_delta_m = _TRUE_;
+      class_read_int("extrapolation_method",pfo->extrapolation_method);
+
+      /* The WHM re-uses the HMcode-2020 infrastructure (cold sigma(R) table with the EH99 cold/total
+         correction, growth tables, dark-energy correction): hm_version selects those code paths. */
+      pfo->hm_version = hmcode_version_2020;
+
+      /* halo mass function */
+      class_call(parser_read_string(pfc,"whm_hmf",&string1,&flag1,errmsg),
+                 errmsg,
+                 errmsg);
+      if (flag1 == _TRUE_) {
+        if ((strstr(string1,"warren") != NULL) || (strstr(string1,"Warren") != NULL)) {
+          pfo->whm_hmf = whm_hmf_warren;
+        }
+        else if ((strstr(string1,"despali") != NULL) || (strstr(string1,"Despali") != NULL)) {
+          pfo->whm_hmf = whm_hmf_despali;
+        }
+        else if ((strstr(string1,"sheth") != NULL) || (strstr(string1,"Sheth") != NULL) || (strstr(string1,"st") != NULL) || (strstr(string1,"ST") != NULL)) {
+          pfo->whm_hmf = whm_hmf_sheth_tormen;
+        }
+        else {
+          class_stop(errmsg,
+                     "You specified 'whm_hmf' = '%s'. It has to be one of {'sheth_tormen','warren','despali'}.",string1);
+        }
+      }
+
+      /* sheet and filament profiles */
+      class_call(parser_read_string(pfc,"whm_profile",&string1,&flag1,errmsg),
+                 errmsg,
+                 errmsg);
+      if (flag1 == _TRUE_) {
+        if ((strstr(string1,"thin") != NULL) || (strstr(string1,"Thin") != NULL)) {
+          pfo->whm_profile = whm_profile_thin_web;
+        }
+        else if ((strstr(string1,"const") != NULL) || (strstr(string1,"Const") != NULL)) {
+          pfo->whm_profile = whm_profile_constant_density;
+        }
+        else {
+          class_stop(errmsg,
+                     "You specified 'whm_profile' = '%s'. It has to be one of {'constant_density','thin_web'}.",string1);
+        }
+      }
+
+      /* spectrum defining the cold sigma(R) table (same options as 'hmcode_sigma_pk_type' on the CLASS development branch) */
+      class_call(parser_read_string(pfc,"whm_sigma_pk_type",&string1,&flag1,errmsg),
+                 errmsg,
+                 errmsg);
+      if (flag1 == _TRUE_) {
+        if ((strstr(string1,"corr") != NULL) || (strstr(string1,"Corr") != NULL)) {
+          pfo->whm_sigma_pk_type = whm_sigma_pk_correction;
+        }
+        else if ((strstr(string1,"cb") != NULL) || (strstr(string1,"CB") != NULL)) {
+          pfo->whm_sigma_pk_type = whm_sigma_pk_cb;
+        }
+        else {
+          class_stop(errmsg,
+                     "You specified 'whm_sigma_pk_type' = '%s'. It has to be one of {'correction','cb'}.",string1);
+        }
+      }
+
+      /* baryonic feedback: none, or the WHM times the HMcode-2020 feedback response (strength set by log10T_heat_hmcode) */
+      class_call(parser_read_string(pfc,"whm_feedback",&string1,&flag1,errmsg),
+                 errmsg,
+                 errmsg);
+      if (flag1 == _TRUE_) {
+        if ((strstr(string1,"hmcode") != NULL) || (strstr(string1,"HMcode") != NULL) || (strstr(string1,"2020") != NULL)) {
+          pfo->whm_feedback = whm_feedback_hmcode2020;
+        }
+        else if ((strstr(string1,"none") != NULL) || (strstr(string1,"None") != NULL) || (strstr(string1,"no") != NULL)) {
+          pfo->whm_feedback = whm_feedback_none;
+        }
+        else {
+          class_stop(errmsg,
+                     "You specified 'whm_feedback' = '%s'. It has to be one of {'none','hmcode2020'}.",string1);
+        }
+      }
+      if (pfo->whm_feedback == whm_feedback_hmcode2020) {
+        class_read_double("log10T_heat_hmcode",pfo->log10T_heat_hmcode);
+      }
+
+      class_read_double("z_infinity", pfo->z_infinity);
+    }
     else if (strstr(string1,"no")!=NULL){
       pfo->method=nl_none;
       ppt->has_nl_corrections_based_on_delta_m = _FALSE_;
     }
     else {
       class_stop(errmsg,
-                 "You specified 'non_linear' = '%s'. It has to be one of {'halofit','hmcode','none'}.",string1);
+                 "You specified 'non_linear' = '%s'. It has to be one of {'halofit','hmcode','whm','none'}.",string1);
     }
   }
 
@@ -5996,6 +6081,10 @@ int input_default_params(struct background *pba,
   pfo->feedback = hmcode_emu_dmonly;
   pfo->hm_version = hmcode_version_2020;
   pfo->z_infinity = 10.;
+  pfo->whm_hmf = whm_hmf_sheth_tormen;
+  pfo->whm_profile = whm_profile_constant_density;
+  pfo->whm_sigma_pk_type = whm_sigma_pk_correction;
+  pfo->whm_feedback = whm_feedback_none;
   pfo->has_pk_numerical_nowiggle = _FALSE_;
   pfo->pk_l_nw_index = &(pfo->index_pk_cluster);
 

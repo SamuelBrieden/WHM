@@ -14,6 +14,7 @@
 #include "fourier.h"
 #include "halofit.h"
 #include "hmcode.h"
+#include "whm.h"
 
 /**
  * Return the P(k,z) for a given redshift z and pk type (_m, _cb)
@@ -396,6 +397,84 @@ int fourier_pks_at_z(
                                ),
                pfo->error_message,
                pfo->error_message);
+  }
+
+  return _SUCCESS_;
+}
+
+/**
+ * Return the terms of the Web-Halo Model at a given redshift, on the
+ * internal k grid (non-linear method nl_WHM only).
+ *
+ * @param pba        Input: pointer to background structure
+ * @param pfo        Input: pointer to fourier structure
+ * @param z          Input: redshift
+ * @param index_pk   Input: index of the pk type (index_pk_m or index_pk_cb)
+ * @param out_terms  Output: out_terms[index_term * pfo->k_size + index_k] in Mpc^3 (see enum whm_term);
+ *                   zero at times where no non-linear correction is computed
+ * @return the error status
+ */
+
+int fourier_whm_terms_at_z(
+                           struct background * pba,
+                           struct fourier * pfo,
+                           double z,
+                           int index_pk,
+                           double * out_terms
+                           ) {
+
+  double tau, ln_tau;
+  int index, last_index;
+  int n_columns = whm_term_size*pfo->k_size;
+
+  class_test(pfo->method != nl_WHM,
+             pfo->error_message,
+             "the WHM terms are only available with the non-linear method 'whm'");
+
+  /** - case z=0 requiring no interpolation in z */
+
+  if (z == 0) {
+    for (index=0; index<n_columns; index++) {
+      out_terms[index] = pfo->whm_terms[index_pk][(pfo->ln_tau_size-1)*n_columns+index];
+    }
+  }
+
+  /** - interpolation in tau over the times with a non-linear correction */
+
+  else {
+
+    class_test(pfo->ln_tau_size == 1,
+               pfo->error_message,
+               "the WHM terms at z = %e are not available: P(k,z) was only computed at z = 0 (set z_pk or z_max_pk)",
+               z);
+
+    class_call(background_tau_of_z(pba,z,&tau),
+               pba->error_message,
+               pfo->error_message);
+
+    ln_tau = log(tau);
+    last_index = pfo->ln_tau_size-1;
+
+    if ((pfo->ln_tau_size_nl < 2) || (ln_tau < pfo->ln_tau[pfo->ln_tau_size-pfo->ln_tau_size_nl])) {
+      /* no non-linear correction at this time: P_nl = P_lin and all terms vanish */
+      for (index=0; index<n_columns; index++) {
+        out_terms[index] = 0.;
+      }
+    }
+    else {
+      class_call(array_interpolate_spline(pfo->ln_tau+(pfo->ln_tau_size-pfo->ln_tau_size_nl),
+                                          pfo->ln_tau_size_nl,
+                                          pfo->whm_terms[index_pk]+(pfo->ln_tau_size-pfo->ln_tau_size_nl)*n_columns,
+                                          pfo->ddwhm_terms[index_pk]+(pfo->ln_tau_size-pfo->ln_tau_size_nl)*n_columns,
+                                          n_columns,
+                                          ln_tau,
+                                          &last_index,
+                                          out_terms,
+                                          n_columns,
+                                          pfo->error_message),
+                 pfo->error_message,
+                 pfo->error_message);
+    }
   }
 
   return _SUCCESS_;
@@ -1292,6 +1371,11 @@ int fourier_init(
   struct hmcode_workspace hw;
   struct hmcode_workspace * phw;
 
+  struct whm_workspace ww;
+  struct whm_workspace * pww = NULL;
+  double * whm_terms_tau = NULL;
+  int index_term;
+
   /** - Do we want to compute P(k,z)? Propagate the flag has_pk_matter
       from the perturbations structure to the fourier structure */
   pfo->has_pk_matter = ppt->has_pk_matter;
@@ -1502,13 +1586,17 @@ int fourier_init(
   }
 
   /** --> Then go through common preliminary steps to the HALOFIT and HMcode methods */
-  else if ((pfo->method == nl_halofit) || ((pfo->method == nl_HMcode))) {
+  else if ((pfo->method == nl_halofit) || (pfo->method == nl_HMcode) || (pfo->method == nl_WHM)) {
 
     if ((pfo->fourier_verbose > 0) && (pfo->method == nl_halofit))
       printf("Computing non-linear matter power spectrum with Halofit (including update Takahashi et al. 2012 and Bird 2014)\n");
 
 	if ((pfo->fourier_verbose > 0) && (pfo->method == nl_HMcode))
       printf("Computing non-linear matter power spectrum with HMcode \n");
+
+    if ((pfo->fourier_verbose > 0) && (pfo->method == nl_WHM))
+      printf("Computing non-linear matter power spectrum with the Web-Halo Model (WHM)%s\n",
+             (pfo->whm_feedback == whm_feedback_hmcode2020) ? " with the HMcode-2020 baryonic feedback response" : "");
 
     /** --> allocate temporary arrays for spectra at each given time/redshift */
 
@@ -1532,7 +1620,7 @@ int fourier_init(
 
     /** --> Then go through preliminary steps specific to HMcode */
 
-    if (pfo->method == nl_HMcode){
+    if ((pfo->method == nl_HMcode) || (pfo->method == nl_WHM)){
 
       phw = &hw;
 
@@ -1548,9 +1636,27 @@ int fourier_init(
                  pfo->error_message,
                  pfo->error_message);
 
-      class_call(hmcode_baryonic_feedback(pfo),
+      if (pfo->method == nl_HMcode) {
+        class_call(hmcode_baryonic_feedback(pfo),
+                   pfo->error_message,
+                   pfo->error_message);
+      }
+
+    }
+
+    /** --> Then go through preliminary steps specific to the WHM */
+
+    if (pfo->method == nl_WHM){
+
+      pww = &ww;
+
+      class_call(whm_workspace_init(ppr,pfo,phw,pww),
                  pfo->error_message,
                  pfo->error_message);
+
+      class_alloc(whm_terms_tau,
+                  whm_term_size*pfo->k_size*sizeof(double),
+                  pfo->error_message);
 
     }
 
@@ -1678,6 +1784,40 @@ int fourier_init(
                        pfo->error_message,
                        pfo->error_message);
           }
+          /* get P_NL(k) at this time with the Web-Halo Model */
+          else if (pfo->method == nl_WHM) {
+
+            /* (preliminary step: fill the table of sigma_cold(R) from the spectrum selected by whm_sigma_pk_type) */
+            class_call(hmcode_fill_sigtab(ppr,
+                                          pba,
+                                          ppt,
+                                          ppm,
+                                          pfo,
+                                          index_tau,
+                                          whm_sigma_index_pk(pfo,index_pk),
+                                          lnpk_l,
+                                          ddlnpk_l,
+                                          phw),
+                       pfo->error_message, pfo->error_message);
+
+            class_call(whm(ppr,
+                           pba,
+                           ppt,
+                           ppm,
+                           pfo,
+                           index_pk,
+                           index_tau,
+                           pfo->tau[index_tau],
+                           pk_nl[index_pk],
+                           whm_terms_tau,
+                           lnpk_l,
+                           ddlnpk_l,
+                           &(pfo->k_nl[index_pk][index_tau]),
+                           &nl_corr_not_computable_at_this_k,
+                           pww),
+                       pfo->error_message,
+                       pfo->error_message);
+          }
           else {
             class_stop(pfo->error_message,"nonlinear method not recognized.");
           }
@@ -1699,6 +1839,15 @@ int fourier_init(
 
               for (index_k=0; index_k<pfo->k_size; index_k++) {
                 pfo->ln_pk_nl[index_pk][index_tau_late * pfo->k_size + index_k] = log(pk_nl[index_pk][index_k]);
+              }
+
+              /* Store the WHM terms */
+              if (pfo->method == nl_WHM) {
+                for (index_term=0; index_term<whm_term_size; index_term++) {
+                  for (index_k=0; index_k<pfo->k_size; index_k++) {
+                    pfo->whm_terms[index_pk][(index_tau_late * whm_term_size + index_term) * pfo->k_size + index_k] = whm_terms_tau[index_term * pfo->k_size + index_k];
+                  }
+                }
               }
             }
           }
@@ -1762,6 +1911,19 @@ int fourier_init(
                                             pfo->error_message),
                    pfo->error_message,
                    pfo->error_message);
+
+        /* same for the WHM terms (all terms and k values are the columns of one table) */
+        if (pfo->method == nl_WHM) {
+          class_call(array_spline_table_lines(pfo->ln_tau+(pfo->ln_tau_size-pfo->ln_tau_size_nl),
+                                              pfo->ln_tau_size_nl,
+                                              pfo->whm_terms[index_pk]+(pfo->ln_tau_size-pfo->ln_tau_size_nl)*whm_term_size*pfo->k_size,
+                                              whm_term_size*pfo->k_size,
+                                              pfo->ddwhm_terms[index_pk]+(pfo->ln_tau_size-pfo->ln_tau_size_nl)*whm_term_size*pfo->k_size,
+                                              _SPLINE_EST_DERIV_,
+                                              pfo->error_message),
+                     pfo->error_message,
+                     pfo->error_message);
+        }
       }
     }
 
@@ -1779,7 +1941,7 @@ int fourier_init(
 
     /** --> free the nonlinear workspace */
 
-    if (pfo->method == nl_HMcode) {
+    if ((pfo->method == nl_HMcode) || (pfo->method == nl_WHM)) {
 
       class_call(hmcode_workspace_free(pfo,phw),
                  pfo->error_message,
@@ -1788,6 +1950,15 @@ int fourier_init(
       class_call(hmcode_noradiation_growth_free(pfo,phw),
                  pfo->error_message,
                  pfo->error_message);
+    }
+
+    if (pfo->method == nl_WHM) {
+
+      class_call(whm_workspace_free(pww),
+                 pfo->error_message,
+                 pfo->error_message);
+
+      free(whm_terms_tau);
     }
   }
 
@@ -1859,12 +2030,22 @@ int fourier_free(
       free(pfo->ln_pk_nl[index_pk]);
       if (pfo->ln_tau_size > 1)
         free(pfo->ddln_pk_nl[index_pk]);
+      if (pfo->method == nl_WHM) {
+        free(pfo->whm_terms[index_pk]);
+        if (pfo->ln_tau_size > 1)
+          free(pfo->ddwhm_terms[index_pk]);
+      }
     }
     free(pfo->nl_corr_density);
     free(pfo->k_nl);
     free(pfo->ln_pk_nl);
     if (pfo->ln_tau_size > 1)
       free(pfo->ddln_pk_nl);
+    if (pfo->method == nl_WHM) {
+      free(pfo->whm_terms);
+      if (pfo->ln_tau_size > 1)
+        free(pfo->ddwhm_terms);
+    }
   }
 
   if (pfo->has_pk_eq == _TRUE_) {
@@ -1970,10 +2151,13 @@ int fourier_indices(
 
   /** - do we we want to compute and store the analytic_nowiggle power
         spectrum? This flag was already set by the user in input.c. If
-        we need HMcode, overwrite the user request and compute
+        we need HMcode (also for the baryonic feedback response of the
+        WHM), overwrite the user request and compute
         it. Will soon do the same for Oneloop. */
 
-  if ((pfo->method == nl_HMcode) || (pfo->has_pk_numerical_nowiggle == _TRUE_)) {
+  if ((pfo->method == nl_HMcode) ||
+      ((pfo->method == nl_WHM) && (pfo->whm_feedback == whm_feedback_hmcode2020)) ||
+      (pfo->has_pk_numerical_nowiggle == _TRUE_)) {
     pfo->has_pk_analytic_nowiggle = _TRUE_;
   }
 
@@ -2020,12 +2204,24 @@ int fourier_indices(
     if (pfo->ln_tau_size > 1)
       class_alloc(pfo->ddln_pk_nl,pfo->pk_size*sizeof(double*),pfo->error_message);
 
+    if (pfo->method == nl_WHM) {
+      class_alloc(pfo->whm_terms,pfo->pk_size*sizeof(double*),pfo->error_message);
+      if (pfo->ln_tau_size > 1)
+        class_alloc(pfo->ddwhm_terms,pfo->pk_size*sizeof(double*),pfo->error_message);
+    }
+
     for (index_pk=0; index_pk<pfo->pk_size; index_pk++){
       class_alloc(pfo->k_nl[index_pk],pfo->tau_size*sizeof(double),pfo->error_message);
       class_alloc(pfo->nl_corr_density[index_pk],pfo->tau_size*pfo->k_size*sizeof(double),pfo->error_message);
       class_alloc(pfo->ln_pk_nl[index_pk],pfo->ln_tau_size*pfo->k_size*sizeof(double*),pfo->error_message);
       if (pfo->ln_tau_size > 1)
         class_alloc(pfo->ddln_pk_nl[index_pk],pfo->ln_tau_size*pfo->k_size*sizeof(double*),pfo->error_message);
+      if (pfo->method == nl_WHM) {
+        /* zero-initialised: the entries at times without non-linear correction stay zero */
+        class_calloc(pfo->whm_terms[index_pk],pfo->ln_tau_size*whm_term_size*pfo->k_size,sizeof(double),pfo->error_message);
+        if (pfo->ln_tau_size > 1)
+          class_alloc(pfo->ddwhm_terms[index_pk],pfo->ln_tau_size*whm_term_size*pfo->k_size*sizeof(double),pfo->error_message);
+      }
     }
   }
 
@@ -2069,7 +2265,7 @@ int fourier_get_k_list(
   k_max = ppt->k[pfo->index_md_scalars][pfo->k_size-1];
 
   /** - if k extrapolation necessary, compute number of required extra values */
-  if ((pfo->method == nl_HMcode) || (pfo->has_pk_numerical_nowiggle == _TRUE_)){
+  if ((pfo->method == nl_HMcode) || (pfo->method == nl_WHM) || (pfo->has_pk_numerical_nowiggle == _TRUE_)){
     index_k=0;
     while(k < ppr->hmcode_max_k_extra && index_k < _MAX_NUM_EXTRAPOLATION_){
       index_k++;

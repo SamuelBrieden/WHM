@@ -38,6 +38,16 @@ cdef extern from "class.h":
         nl_none
         nl_halofit
         nl_HMcode
+        nl_WHM
+
+    cdef enum whm_term:
+        whm_term_halo
+        whm_term_halo_comp
+        whm_term_filament
+        whm_term_filament_comp
+        whm_term_sheet
+        whm_term_sheet_comp
+        whm_term_size
 
     cdef enum pk_outputs:
         pk_linear
@@ -425,6 +435,7 @@ cdef extern from "class.h":
         double * tau
         double ** ln_pk_l
         double ** ln_pk_nl
+        double ** whm_terms
         double * sigma8
         int has_pk_m
         int has_pk_cb
@@ -514,6 +525,14 @@ cdef extern from "class.h":
         int index_pk,
         double * out_pk,
         double * out_pk_ic
+        )
+
+    int fourier_whm_terms_at_z(
+        void * pba,
+        void * pfo,
+        double z,
+        int index_pk,
+        double * out_terms
         )
 
     int harmonic_pk_at_k_and_z(

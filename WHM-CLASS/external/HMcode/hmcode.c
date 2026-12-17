@@ -653,8 +653,15 @@ int hmcode_compute(
     break;
   case hmcode_version_2020_baryonic:
   case hmcode_version_2020_unfitted:
+    /* WHM-CLASS: the 1-halo terms of the two halo models of the feedback
+       response (numerator and denominator) are damped at large scales with
+       the k_star of HMcode-2020, as in CAMB since its fix of January 2023
+       ("Fixed HMcode-2020 feedback low-k predictions"); CLASS 3.3.4 left
+       them undamped (k_star = 0), so that the shot-noise difference of the
+       two halo models survived in the response at k -> 0 (1.4 % at
+       k < 0.01 h/Mpc for log10T_heat_hmcode = 8.3). */
     eta = 0.;
-    k_star = 0.;
+    k_star=0.0561778*pow(sigma8_cb,-1.0131066)*pba->h;
     kdamp = 0.;
     fdamp = 0.;
     break;
@@ -797,15 +804,13 @@ int hmcode_compute(
                          }
                          break;
                        case hmcode_version_2020:
+                       case hmcode_version_2020_unfitted:
+                       case hmcode_version_2020_baryonic:
                          if ( k_star == 0 ){
                            fac = 1.;
                          } else {
                            fac = pow(k/k_star,4)/(1.+pow(k/k_star,4));
                          }
-                         break;
-                       case hmcode_version_2020_unfitted:
-                       case hmcode_version_2020_baryonic:
-                         fac = 1.;
                          break;
                        }
 
@@ -818,9 +823,13 @@ int hmcode_compute(
                            pk_2h = pk_2h*(1.-fdamp*pow(tanh(k*sigma_disp/sqrt(fdamp)), 2.));
                          }
                          break;
-                       case hmcode_version_2020:
                        case hmcode_version_2020_unfitted:
                        case hmcode_version_2020_baryonic:
+                         /* WHM-CLASS: linear theory as the 2-halo term of the two halo models of the
+                            feedback response, as in CAMB (its imead 4 and 5); CLASS 3.3.4 dewiggled it */
+                         pk_2h = pk_lin;
+                         break;
+                       case hmcode_version_2020:
                          if(logk<phw->lnk_wiggle[0] || logk>phw->lnk_wiggle[pfo->nk_wiggle-1]){
                            pk_wig = 0.;
                          }

@@ -12,7 +12,7 @@
 
 #define _MAX_NUM_EXTRAPOLATION_ 100000
 
-enum non_linear_method {nl_none,nl_halofit,nl_HMcode};
+enum non_linear_method {nl_none,nl_halofit,nl_HMcode,nl_WHM};
 enum pk_outputs {pk_linear,pk_nonlinear,pk_numerical_nowiggle,pk_analytic_nowiggle};
 
 enum source_extrapolation {extrap_zero,extrap_only_max,extrap_only_max_units,extrap_max_scaled,extrap_hmcode,extrap_user_defined};
@@ -21,6 +21,32 @@ enum hmcode_baryonic_feedback_model {hmcode_emu_dmonly, hmcode_owls_dmonly, hmco
 enum hmcode_version {hmcode_version_2015, hmcode_version_2020, hmcode_version_2020_unfitted, hmcode_version_2020_baryonic};
 
 enum out_sigmas {out_sigma,out_sigma_prime,out_sigma_disp};
+
+/* Web-Halo Model (WHM, external/WHM): options and stored terms */
+
+enum whm_hmf {whm_hmf_sheth_tormen, whm_hmf_warren, whm_hmf_despali}; /**< halo mass function of the WHM */
+
+enum whm_profile {whm_profile_constant_density, whm_profile_thin_web}; /**< sheet and filament profiles of the WHM */
+
+enum whm_sigma_pk_type {whm_sigma_pk_correction, whm_sigma_pk_cb}; /**< spectrum defining the cold sigma(R) table of the WHM:
+                                                                       the total matter spectrum times the EH99 cold/total ratio
+                                                                       (as in WHM-CAMB and HMcode-2020), or the exact cold spectrum */
+
+enum whm_feedback {whm_feedback_none, whm_feedback_hmcode2020}; /**< baryonic feedback of the WHM: none (dark matter only), or the
+                                                                   WHM spectrum times the feedback response of HMcode-2020 (the ratio
+                                                                   of the HMcode-2020 halo model with and without its baryon
+                                                                   prescription, Mead et al. 2021, strength set by log10T_heat_hmcode) */
+
+enum whm_term {whm_term_halo,
+               whm_term_halo_comp,
+               whm_term_filament,
+               whm_term_filament_comp,
+               whm_term_sheet,
+               whm_term_sheet_comp,
+               whm_term_size}; /**< terms stored by the WHM: for each order X (haloes, filaments, sheets) the
+                                   uncompensated term U_X and its compensation C_X, such that
+                                   P_WHM = P_lin + sum_X (U_X - C_X). The term names used by the python
+                                   wrapper (classy.pyx, _whm_term_names) follow this order. */
 
 /**
  * Structure containing all information on non-linear spectra.
@@ -56,6 +82,11 @@ struct fourier {
 
   int nk_wiggle;     /** for HMcode: number of k points for the de-wiggling */
   double log10T_heat_hmcode; /** for HMcode: theta from HMcode 2020 */
+
+  enum whm_hmf whm_hmf;                     /**< for the WHM: halo mass function */
+  enum whm_profile whm_profile;             /**< for the WHM: sheet and filament profiles */
+  enum whm_sigma_pk_type whm_sigma_pk_type; /**< for the WHM: spectrum defining the cold sigma(R) table */
+  enum whm_feedback whm_feedback;           /**< for the WHM: baryonic feedback prescription (strength set by log10T_heat_hmcode) */
 
   short has_pk_analytic_nowiggle; /**< do we want a smooth analytic
                                      approximation to the linear
@@ -166,6 +197,12 @@ struct fourier {
                         */
 
   double ** ddln_pk_nl; /**< second derivative of above array with respect to log(tau), for spline interpolation. */
+
+  double ** whm_terms;   /**< Terms of the Web-Halo Model (only for method nl_WHM), in Mpc^3, indexed as
+                              whm_terms[index_pk][(index_tau * whm_term_size + index_term) * pfo->k_size + index_k]
+                              (see enum whm_term); zero where no non-linear correction is computed. */
+
+  double ** ddwhm_terms; /**< second derivative of above array with respect to log(tau), for spline interpolation. */
 
   double * sigma8;   /**< sigma8[index_pk] */
 
@@ -279,6 +316,14 @@ extern "C" {
                        double * out_pk_cb,
                        double * out_pk_cb_ic
                        );
+
+  int fourier_whm_terms_at_z(
+                             struct background * pba,
+                             struct fourier * pfo,
+                             double z,
+                             int index_pk,
+                             double * out_terms
+                             );
 
   int fourier_pk_at_k_and_z(
                             struct background * pba,

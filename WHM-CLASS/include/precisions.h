@@ -579,6 +579,19 @@ class_precision_parameter(nsteps_for_p1h_integral,int,256)
 class_precision_parameter(mmin_for_p1h_integral,double,1.e3)
 class_precision_parameter(mmax_for_p1h_integral,double,1.e18)
 
+/**
+ * Parameters relevant for the Web-Halo Model (WHM) computation. These are
+ * the numerics of the model as fixed against the simulations used in
+ * arXiv:2508.10902 (the WHM-CAMB values); they are meant to be re-tuned
+ * when the model is compared with another simulation suite.
+ */
+class_precision_parameter(whm_nu_max,double,4.598) /**< peak height nu = delta_c/sigma(M) above which the
+                                                      1-sheet, 1-filament and 1-halo integrals are cut
+                                                      (the first mass bin above this value is still included) */
+class_precision_parameter(whm_nsteps_for_p1h_integral,int,256) /**< number of (log-spaced) mass bins of the WHM integrals */
+class_precision_parameter(whm_mmin_for_p1h_integral,double,1.) /**< minimum mass of the WHM integrals [Msun/h] */
+class_precision_parameter(whm_mmax_for_p1h_integral,double,1.e18) /**< maximum mass of the WHM integrals [Msun/h] */
+
 
 /*
  * Lensing precision parameters
