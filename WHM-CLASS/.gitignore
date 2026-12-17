@@ -4,6 +4,7 @@ build/
 class
 *.prof
 *.ini
+!python/pytest.ini
 libclass.a
 *out
 python/classy.cpp

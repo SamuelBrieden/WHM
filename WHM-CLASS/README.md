@@ -1,3 +1,19 @@
+WHM-CLASS: CLASS with the web-halo model
+========================================
+
+This is CLASS v3.3.4 plus the web-halo model (WHM) of Brieden, Beutler &
+Pellejero-Ibanez (arXiv:2508.10902) as a non-linear method. Set
+`non_linear = whm` (options `whm_hmf`, `whm_profile`, `whm_sigma_pk_type`
+and `whm_feedback`, described in section 1.c of `explanatory.ini`). The
+model lives in `external/WHM/` next to `external/HMcode/`, whose
+infrastructure it shares; the HMcode and halofit methods are unchanged. The
+python wrapper returns the individual terms of the model with
+`get_whm_terms(z)` and `get_whm_terms_and_k_and_z()`. Build and install as
+for CLASS (`make -j class; make libclass.a; pip install . --no-build-isolation`),
+then `pytest python/test_whm.py` checks the installation against WHM-CAMB
+reference values; `notebooks/whm_class_vs_camb.ipynb` shows how to use the
+terms and compares them with WHM-CAMB. The original CLASS README follows.
+
 CLASS: Cosmic Linear Anisotropy Solving System  {#mainpage}
 ==============================================
 
