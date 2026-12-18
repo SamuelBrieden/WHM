@@ -78,7 +78,9 @@ The published figures were not computed with that scale. For the LPT cutoff, and
 `r_nl` was taken from the HMcode-2016 module of CLASS (`nonlinear_scale()` under `hmcode_version = 2016`), which solves
 `sigma(r_nl) = delta_c` with the HMcode-2016 threshold `(1.59 + 0.0314 ln sigma8(z)) (1 + 0.0123 log10 Om(z)) (1 + 0.262 f_nu)`,
 about 1.58. The web-halo-model terms themselves (the 1-sheet, 1-filament and 1-halo terms and the window `W_t(k r_nl)` of
-Eq. 40) are computed by `WHM-CAMB` with the Mead (2017) threshold, as described in the paper.
+Eq. 40) are computed by `WHM-CAMB` with the Mead (2017) threshold, as described in the paper. I thank Xin Wang, who noted this
+difference when comparing this code with their reimplementation of the model (Wang & Huang,
+[arXiv:2608.15635](https://arxiv.org/abs/2608.15635)).
 
 `RNL_DEFINITION` selects the scale used for the cutoff and for the `r_nl^-1` lines:
 
