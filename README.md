@@ -17,8 +17,9 @@ Boltzmann codes (see `WHM-notebooks/README.md`).
   (cold sigma(R) convention with massive neutrinos) and `whm_feedback` (+ `log10T_heat_hmcode`), see section 1.c of
   `WHM-CLASS/explanatory.ini`; the python wrapper returns the individual terms (`get_whm_terms`). Install with
   `cd WHM-CLASS; make -j class; make libclass.a; pip install . --no-build-isolation`; `pytest python/test_whm.py`
-  checks the installation, and `WHM-CLASS/notebooks/whm_class_vs_camb.ipynb` compares the two implementations for a
-  fiducial cosmology, for the full spectrum and term by term (with and without compensation).
+  checks the installation, `WHM-CLASS/notebooks/whm_class_vs_camb.ipynb` compares the two implementations for a
+  fiducial cosmology, for the full spectrum and term by term (with and without compensation), and
+  `WHM-CLASS/notebooks/whm_class_lpt.ipynb` computes the paper's spectrum, 1-loop LPT (velocileptors) + WHM terms.
 - `WHM-notebooks/`: the paper-figure notebooks with their inputs, caches and figures.
 
 The two implementations agree in P_WHM/P_lin to 0.1 % (massless neutrinos) and 0.2 % (massive neutrinos) for

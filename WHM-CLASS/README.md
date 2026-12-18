@@ -12,7 +12,9 @@ python wrapper returns the individual terms of the model with
 for CLASS (`make -j class; make libclass.a; pip install . --no-build-isolation`),
 then `pytest python/test_whm.py` checks the installation against WHM-CAMB
 reference values; `notebooks/whm_class_vs_camb.ipynb` shows how to use the
-terms and compares them with WHM-CAMB. The original CLASS README follows.
+terms and compares them with WHM-CAMB, and `notebooks/whm_class_lpt.ipynb`
+computes the paper's spectrum (1-loop LPT from velocileptors + the WHM terms).
+The original CLASS README follows.
 
 CLASS: Cosmic Linear Anisotropy Solving System  {#mainpage}
 ==============================================
